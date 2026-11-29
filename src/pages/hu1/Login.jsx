@@ -26,7 +26,8 @@ export default function Login() {
     try {
       // POST /api/auth/login → guarda el token y el usuario en CuentaContext
       const usuario = await iniciarSesion(correo, password, recordarme);
-      navigate(usuario.rol === 'ESTUDIANTE' ? '/catalogo' : '/encargado/inventario');
+      const destino = { ESTUDIANTE: '/catalogo', ENCARGADO: '/encargado/inventario', JEFE: '/encargado/aprobaciones' };
+      navigate(destino[usuario.rol] || '/');
     } catch (err) {
       setError(err.status ? err.message : 'No se pudo conectar con el servidor. Intenta otra vez.');
     } finally {

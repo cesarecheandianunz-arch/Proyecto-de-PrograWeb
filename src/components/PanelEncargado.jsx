@@ -77,6 +77,12 @@ export default function PanelEncargado({ children }) {
           <Link to="/encargado/prestamos?estado=vencidos" className="block px-3 py-2 rounded hover:bg-primario-suave">Vencidos <b className="float-right text-peligro">{vencidos}</b></Link>
           <Link to="/encargado/devolucion" className="block px-3 py-2 rounded hover:bg-primario-suave">Devoluciones</Link>
           <Link to="/encargado/historial" className="block px-3 py-2 rounded hover:bg-primario-suave">Historial de estudiante</Link>
+          {usuario?.rol === 'JEFE' && (
+            <>
+              <p className="text-xs font-semibold text-gris uppercase mt-4 mb-2">Jefe de laboratorio</p>
+              <Link to="/encargado/aprobaciones" className="block px-3 py-2 rounded hover:bg-primario-suave">Aprobar encargados</Link>
+            </>
+          )}
           <hr className="my-4 border-borde" />
           <Link to="/catalogo" className="block px-3 py-2 rounded text-primario hover:bg-primario-suave">Vista del estudiante</Link>
           <button onClick={salir} className="block w-full text-left px-3 py-2 rounded text-gris hover:bg-primario-suave">Cerrar sesión</button>
