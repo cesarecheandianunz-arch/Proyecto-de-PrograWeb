@@ -1,9 +1,15 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useCuenta } from '../context/CuentaContext';
 
 // tipo = "publico" (visitante) o "estudiante"
 export default function Navbar({ tipo = 'publico' }) {
-  const { estudiante } = useCuenta();
+  const { estudiante, usuario, cerrarSesion } = useCuenta();
+  const navigate = useNavigate();
+
+  function salir() {
+    cerrarSesion();
+    navigate('/');
+  }
   return (
     <header className="bg-white border-b border-borde">
       <div className="max-w-6xl mx-auto px-4 py-3 min-h-16 flex flex-wrap items-center gap-4">
@@ -31,10 +37,16 @@ export default function Navbar({ tipo = 'publico' }) {
         )}
 
         <div className="ml-auto flex items-center gap-3">
-          {tipo === 'publico' && (
+          {tipo === 'publico' && !usuario && (
             <>
               <Link to="/login" className="border border-primario text-primario px-4 py-2 rounded text-sm">Iniciar sesión</Link>
               <Link to="/registro" className="bg-primario text-white px-4 py-2 rounded text-sm">Crear cuenta</Link>
+            </>
+          )}
+          {tipo === 'publico' && usuario && (
+            <>
+              <Link to="/mi-cuenta" className="text-sm text-gris">{usuario.nombre}</Link>
+              <button onClick={salir} className="text-sm text-primario underline">Cerrar sesión</button>
             </>
           )}
           {tipo === 'estudiante' && (
@@ -43,7 +55,7 @@ export default function Navbar({ tipo = 'publico' }) {
               {estudiante.nombre}
               <span className="w-8 h-8 rounded bg-primario text-white grid place-items-center text-xs">{estudiante.nombre.slice(0, 2).toUpperCase()}</span>
             </Link>
-            <Link to="/" className="text-sm text-primario underline">Cerrar sesión</Link>
+            <button onClick={salir} className="text-sm text-primario underline">Cerrar sesión</button>
             </>
           )}
         </div>

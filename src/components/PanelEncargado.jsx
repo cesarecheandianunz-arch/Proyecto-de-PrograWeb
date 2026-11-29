@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useInventario } from '../context/InventarioContext';
 import { usePrestamos } from '../context/PrestamosContext';
+import { useCuenta } from '../context/CuentaContext';
 import { hoyISO, mostrarFecha } from '../utils/prestamos';
 
 // Estructura del panel del encargado: cabecera + menú lateral + contenido
@@ -13,6 +14,15 @@ export default function PanelEncargado({ children }) {
   const vencidos = activos.filter((p) => p.fin < hoyISO()).length;
   const [busqueda, setBusqueda] = useState('');
   const navigate = useNavigate();
+  const { usuario, cerrarSesion } = useCuenta();
+  // Con sesión real se muestra al encargado; sin sesión, el nombre de la demostración.
+  const nombre = usuario ? usuario.nombre : 'Elena Rivas';
+  const lugar = usuario?.almacen || (usuario ? usuario.rol : 'H-102');
+
+  function salir() {
+    cerrarSesion();
+    navigate('/');
+  }
 
   function buscarInventario(evento) {
     evento.preventDefault();
@@ -51,8 +61,10 @@ export default function PanelEncargado({ children }) {
           <Link to="/encargado/solicitudes" className="bg-primario-suave px-3 py-1 rounded">
             Solicitudes pendientes <b className="bg-primario text-white px-2 rounded ml-1">{pendientes}</b>
           </Link>
-          <span className="text-gris">Elena Rivas · H-102</span>
-          <span className="w-8 h-8 rounded bg-primario text-white grid place-items-center text-xs">ER</span>
+          <Link to="/mi-cuenta" className="flex items-center gap-2 text-gris">
+            {nombre} · {lugar}
+            <span className="w-8 h-8 rounded bg-primario text-white grid place-items-center text-xs">{nombre.slice(0, 2).toUpperCase()}</span>
+          </Link>
         </div>
       </header>
 
@@ -67,7 +79,7 @@ export default function PanelEncargado({ children }) {
           <Link to="/encargado/historial" className="block px-3 py-2 rounded hover:bg-primario-suave">Historial de estudiante</Link>
           <hr className="my-4 border-borde" />
           <Link to="/catalogo" className="block px-3 py-2 rounded text-primario hover:bg-primario-suave">Vista del estudiante</Link>
-          <Link to="/" className="block px-3 py-2 rounded text-gris hover:bg-primario-suave">Cerrar sesión</Link>
+          <button onClick={salir} className="block w-full text-left px-3 py-2 rounded text-gris hover:bg-primario-suave">Cerrar sesión</button>
         </aside>
         <main className="flex-1 min-w-0 p-4 md:p-8">
           {errorPersistencia && <p role="alert" className="bg-amber-50 text-alerta p-3 mb-4">{errorPersistencia}</p>}
