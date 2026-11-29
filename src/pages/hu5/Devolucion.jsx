@@ -1,15 +1,14 @@
 import { useState, useEffect } from 'react';
 import PanelEncargado from '../../components/PanelEncargado';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { usePrestamos } from '../../context/PrestamosContext';
 import { hoyISO, mostrarFecha, diasEntre } from '../../utils/prestamos';
 import SelectorFotos from '../../components/SelectorFotos';
 
 export default function Devolucion() {
   const { codigo: codigoRuta } = useParams();
   const navigate = useNavigate();
-  const { prestamos, registrarDevolucion } = usePrestamos();
-  const [codigo, setCodigo] = useState(codigoRuta || '');
+  const [prestamos, setPrestamos] = useState([]);
+  const [guardando, setGuardando] = useState(false); const [codigo, setCodigo] = useState(codigoRuta || '');
   const [cargado, setCargado] = useState('');
   const [encontrado, setEncontrado] = useState(false);
   const [accesorios, setAccesorios] = useState([]);
@@ -31,25 +30,79 @@ export default function Devolucion() {
   }
   const faltantes = accesorios.filter((a) => !a.devuelto);
 
-  function cargarPrestamo(valor) {
-    const actual = prestamos.find((p) => p.codigo === valor.trim().toUpperCase() && p.estado === 'Activo');
-    if (!actual) { setEncontrado(false); setError('No encontramos un préstamo activo con ese código. Selecciona uno desde «Préstamos vigentes».'); return; }
-    setCargado(actual.codigo);
-    setCodigo(actual.codigo);
-    setAccesorios(actual.accesorios.filter((a) => a.entregado).map((a) => ({ nombre: a.nombre, devuelto: true })));
-    setEncontrado(true);
-    setEstadoRetorno('Sin novedades');
-    setFechaRetorno(hoyISO());
-    setDescripcion('');
-    setMantenimiento(false);
-    setFoto('');
+
+  async function cargarPrestamo(valor) {
+    const codigoBuscado = valor.trim().toUpperCase();
+
     setError('');
     setMensaje('');
+
+    if (!codigoBuscado) {
+      setEncontrado(false);
+      setError('Escribe el código del préstamo.');
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/encargado/historial', {
+        credentials: 'include'
+      });
+
+      const datos = await response.json();
+
+      if (!response.ok) {
+        throw new Error(datos.error || 'No se pudieron consultar los préstamos.');
+      }
+
+      const lista = (datos.estudiantes || []).flatMap(registro =>
+        (registro.prestamos || []).map(p => ({
+          codigo: p.codigo,
+          estado: p.estado === 'ACTIVO' ? 'Activo' : 'Devuelto',
+          estudianteId: registro.estudiante.id,
+          estudiante: registro.estudiante.nombre,
+          equipo: p.unidad?.equipo?.nombre || 'Equipo',
+          unidad: p.unidadCodigo,
+          fin: p.fin?.slice(0, 10) || '',
+          tarifa: Number(p.tarifa || 0),
+          accesorios: Array.isArray(p.accesorios) ? p.accesorios : []
+        }))
+      );
+
+      const actual = lista.find(p =>
+        p.codigo === codigoBuscado && p.estado === 'Activo'
+      );
+
+      if (!actual) {
+        setEncontrado(false);
+        setError('No existe un préstamo activo con ese código en PostgreSQL.');
+        return;
+      }
+
+      setPrestamos(lista);
+      setCargado(actual.codigo);
+      setCodigo(actual.codigo);
+
+      setAccesorios(
+        actual.accesorios
+          .filter(a => a.entregado)
+          .map(a => ({
+            nombre: a.nombre,
+            devuelto: true
+          }))
+      );
+
+      setEncontrado(true);
+      setEstadoRetorno('Sin novedades');
+      setFechaRetorno(hoyISO());
+      setDescripcion('');
+      setMantenimiento(false);
+      setFoto('');
+    } catch (err) {
+      setEncontrado(false);
+      setError(err.message);
+    }
   }
-  useEffect(() => {
-    if (codigoRuta) cargarPrestamo(codigoRuta);
-    else { setEncontrado(false); setCodigo(''); }
-  }, [codigoRuta]);
+
 
   function buscarPrestamo() { cargarPrestamo(codigo); }
   function marcarAccesorio(index) {
@@ -60,13 +113,64 @@ export default function Devolucion() {
     setError('');
   }
   function cancelar() { navigate('/encargado/prestamos'); }
-  function guardarDevolucion() {
-    const resultado = registrarDevolucion(cargado, { fecha: fechaRetorno, estadoRetorno, accesorios, descripcion, mantenimiento, foto });
-    if (resultado.error) { setError(resultado.error); return; }
+
+  async function guardarDevolucion() {
+    if (guardando) return;
+
+    setGuardando(true);
     setError('');
-    setMensaje('Devolución registrada. ' + resultado.calculo.retraso + ' días de retraso. Penalidad: S/ ' + resultado.calculo.penalidad.toFixed(2) + '. El inventario y el historial fueron actualizados.');
-    setEncontrado(false);
+    setMensaje('');
+
+    try {
+      const response = await fetch(
+        '/api/encargado/prestamos/' +
+        encodeURIComponent(cargado) +
+        '/devolucion',
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            fecha: fechaRetorno,
+            estadoRetorno,
+            accesorios,
+            descripcion,
+            mantenimiento
+          })
+        }
+      );
+
+      const datos = await response.json();
+
+      if (!response.ok) {
+        throw new Error(datos.error || 'No se pudo registrar la devolución.');
+      }
+
+      setMensaje(
+        'Devolución registrada. ' +
+        datos.calculo.retraso +
+        ' días de retraso. Penalidad: S/ ' +
+        Number(datos.calculo.penalidad).toFixed(2) +
+        '.'
+      );
+
+      setEncontrado(false);
+      setPrestamos(actuales =>
+        actuales.map(p =>
+          p.codigo === cargado
+            ? { ...p, estado: 'Devuelto' }
+            : p
+        )
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setGuardando(false);
+    }
   }
+
 
   function claseAccesorio(devuelto) {
     if (devuelto) return 'border-borde';
@@ -232,9 +336,10 @@ export default function Devolucion() {
                   <button
                     type="button"
                     onClick={guardarDevolucion}
+                    disabled={guardando}
                     className="bg-primario text-white px-4 py-2 rounded min-h-10"
                   >
-                    Registrar devolución
+                    {guardando ? 'Guardando...' : 'Registrar devolución'}
                   </button>
                 )}
               </div>
@@ -279,7 +384,7 @@ export default function Devolucion() {
             </label>
             <div className="border border-borde bg-gray-50 rounded h-32 flex items-center justify-center text-gris text-sm mb-4">
               {foto && <img src={foto} alt="Fotografía del daño" className="w-full h-full object-contain" />}
-                {!foto && <span>Sin fotografía adjunta</span>}
+              {!foto && <span>Sin fotografía adjunta</span>}
             </div>
 
             <SelectorFotos onAgregar={setFoto} onError={setError} />
@@ -311,9 +416,10 @@ export default function Devolucion() {
               <button
                 type="button"
                 onClick={guardarDevolucion}
+                disabled={guardando}
                 className="bg-primario text-white px-4 py-2 rounded min-h-10"
               >
-                Guardar y cerrar devolución
+                {guardando ? 'Guardando...' : 'Guardar y cerrar devolución'}
               </button>
             </div>
           </section>
