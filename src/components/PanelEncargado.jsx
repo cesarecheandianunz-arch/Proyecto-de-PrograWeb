@@ -1,16 +1,34 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useInventario } from '../context/InventarioContext';
-import { usePrestamos } from '../context/PrestamosContext';
+import { api } from '../api/cliente';
 import { hoyISO, mostrarFecha } from '../utils/prestamos';
 
 // Estructura del panel del encargado: cabecera + menú lateral + contenido
 export default function PanelEncargado({ children }) {
   const { errorPersistencia, unidades } = useInventario();
-  const { solicitudes, prestamos, errorPersistencia: errorOperaciones } = usePrestamos();
-  const pendientes = solicitudes.filter((s) => s.estado === 'Enviada').length;
-  const activos = prestamos.filter((p) => p.estado === 'Activo');
-  const vencidos = activos.filter((p) => p.fin < hoyISO()).length;
+  // Contadores y datos del encargado: vienen del API (HU-4 y HU-1), no de datos guardados en el navegador.
+  const [resumen, setResumen] = useState({ pendientes: 0, activos: 0, vencidos: 0 });
+  const [usuario, setUsuario] = useState(null);
+  const pendientes = resumen.pendientes;
+  const activos = { length: resumen.activos };
+  const vencidos = resumen.vencidos;
+
+  useEffect(() => {
+    async function cargarResumen() {
+      try { setResumen(await api('/encargado/resumen')); } catch { /* sin sesión: los contadores quedan en 0 */ }
+    }
+    async function cargarUsuario() {
+      try { setUsuario((await api('/auth/me')).usuario); } catch { setUsuario(null); }
+    }
+    cargarResumen();
+    cargarUsuario();
+    // Las pantallas avisan con este evento cuando aprueban, rechazan o entregan.
+    window.addEventListener('resumen-encargado', cargarResumen);
+    return () => window.removeEventListener('resumen-encargado', cargarResumen);
+  }, []);
+  let iniciales = '—';
+  if (usuario) iniciales = (usuario.nombres[0] + usuario.apellidos[0]).toUpperCase();
   const [busqueda, setBusqueda] = useState('');
   const navigate = useNavigate();
 
@@ -51,8 +69,8 @@ export default function PanelEncargado({ children }) {
           <Link to="/encargado/solicitudes" className="bg-primario-suave px-3 py-1 rounded">
             Solicitudes pendientes <b className="bg-primario text-white px-2 rounded ml-1">{pendientes}</b>
           </Link>
-          <span className="text-gris">Elena Rivas · H-102</span>
-          <span className="w-8 h-8 rounded bg-primario text-white grid place-items-center text-xs">ER</span>
+          <span className="text-gris">{usuario ? usuario.nombre + (usuario.almacen ? ' · ' + usuario.almacen : '') : 'Sin sesión'}</span>
+          <span className="w-8 h-8 rounded bg-primario text-white grid place-items-center text-xs">{iniciales}</span>
         </div>
       </header>
 
@@ -71,13 +89,12 @@ export default function PanelEncargado({ children }) {
         </aside>
         <main className="flex-1 min-w-0 p-4 md:p-8">
           {errorPersistencia && <p role="alert" className="bg-amber-50 text-alerta p-3 mb-4">{errorPersistencia}</p>}
-          {errorOperaciones && <p role="alert" className="bg-amber-50 text-alerta p-3 mb-4">{errorOperaciones}</p>}
           {children}
         </main>
       </div>
 
       <footer className="bg-[#13201f] text-gray-300 text-sm px-6 py-4">
-        Almacén de Equipos · Panel del encargado · Almacén H-102
+        Almacén de Equipos · Panel del encargado{usuario?.almacen ? ' · ' + usuario.almacen : ''}
         <div className="flex flex-wrap gap-4 mt-2">
           <Link to="/encargado/ayuda" className="underline">Manual del encargado</Link>
           <span>Soporte: sistemas@ulima.edu.pe</span>

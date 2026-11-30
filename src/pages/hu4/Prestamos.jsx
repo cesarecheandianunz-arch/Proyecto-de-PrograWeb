@@ -1,10 +1,9 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import PanelEncargado from '../../components/PanelEncargado';
 import Renovacion from '../hu5/Renovacion';
-import { usePrestamos } from '../../context/PrestamosContext';
-import { useInventario } from '../../context/InventarioContext';
-import { hoyISO, diasEntre, mostrarFecha, sumarDias, motivoNoRenovar } from '../../utils/prestamos';
+import { api, consulta, avisarCambioEncargado } from '../../api/cliente';
+import { mostrarFecha } from '../../utils/prestamos';
 
 // Indicador de vencimiento: rojo si está vencido, amarillo si vence hoy, verde si falta
 function Vencimiento({ dias }) {
@@ -66,38 +65,73 @@ function Tabla({ titulo, filas, color, onRenovar }) {
 
 export default function Prestamos() {
   const [prestamoRenovar, setPrestamoRenovar] = useState(null);
-  const { prestamos: guardados, solicitudes, estudiantes, renovarPrestamo } = usePrestamos();
-  const { equipos } = useInventario();
+  const [lista, setLista] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState(null);
+  const [version, setVersion] = useState(0); // al cambiarla se vuelve a pedir la lista
   const [parametros] = useSearchParams();
   const [busqueda, setBusqueda] = useState('');
   const [mensaje, setMensaje] = useState('');
-  let prestamos = guardados.filter((p) => p.estado === 'Activo').map((p) => ({ ...p, vence: mostrarFecha(p.fin), dias: diasEntre(hoyISO(), p.fin) }));
+  const soloVencidos = parametros.get('estado') === 'vencidos';
+
+  // Los préstamos vigentes vienen del API; los días y el vencimiento ya llegan calculados.
+  useEffect(() => {
+    let vigente = true;
+    async function cargar() {
+      setCargando(true);
+      try {
+        const datos = await api('/encargado/prestamos' + consulta({ estado: 'ACTIVO', vencidos: soloVencidos ? 'true' : '' }));
+        if (!vigente) return;
+        setLista(datos.prestamos);
+        setErrorCarga(null);
+      } catch (error) {
+        if (vigente) setErrorCarga(error);
+      } finally {
+        if (vigente) setCargando(false);
+      }
+    }
+    cargar();
+    return () => { vigente = false; };
+  }, [soloVencidos, version]);
+
+  let prestamos = lista.map((p) => ({ ...p, vence: mostrarFecha(p.fin) }));
   if (busqueda.trim()) prestamos = prestamos.filter((p) => (p.codigo + ' ' + p.unidad + ' ' + p.estudiante).toLowerCase().includes(busqueda.trim().toLowerCase()));
-  if (parametros.get('estado') === 'vencidos') prestamos = prestamos.filter((p) => p.dias < 0);
   const vencidos = prestamos.filter((p) => p.dias < 0);
   const hoy = prestamos.filter((p) => p.dias === 0);
   const enCurso = prestamos.filter((p) => p.dias > 0);
-  let equipoRenovar;
-  let impedimento = '';
-  let fechaNueva = '';
-  if (prestamoRenovar) {
-    equipoRenovar = equipos.find((e) => e.id === prestamoRenovar.equipoId);
-    impedimento = motivoNoRenovar(prestamoRenovar, equipoRenovar, solicitudes);
-    const estudiante = estudiantes.find((e) => e.id === prestamoRenovar.estudianteId);
-    if (estudiante && (estudiante.deuda > 0 || estudiante.bloqueada)) impedimento = 'El estudiante tiene deuda o bloqueo.';
-    if (equipoRenovar) fechaNueva = mostrarFecha(sumarDias(prestamoRenovar.fin, equipoRenovar.duracion));
+
+  // La renovación la implementa HU-5 en el API. Si esa ruta aún no está lista, se muestra su mensaje.
+  async function renovar(codigo) {
+    return api('/prestamos/' + encodeURIComponent(codigo) + '/renovacion', { metodo: 'POST' });
   }
-  function confirmarRenovacion() {
-    const resultado = renovarPrestamo(prestamoRenovar.codigo);
-    if (resultado.error) { setMensaje(resultado.error); return; }
-    setMensaje('Renovación registrada. Nueva fecha: ' + fechaNueva + '.');
-    setPrestamoRenovar(null);
+  async function confirmarRenovacion() {
+    try {
+      await renovar(prestamoRenovar.codigo);
+      setMensaje('Renovación registrada. Nueva fecha: ' + mostrarFecha(prestamoRenovar.finRenovado) + '.');
+      setPrestamoRenovar(null);
+      setVersion((v) => v + 1);
+      avisarCambioEncargado();
+    } catch (error) {
+      setMensaje(error.message);
+    }
+  }
+
+  if (errorCarga && lista.length === 0) {
+    return (
+      <PanelEncargado>
+        <h1 className="text-3xl font-semibold mb-4">Préstamos vigentes</h1>
+        <p role="alert" className="bg-red-50 border-l-4 border-peligro p-3 mb-3">{errorCarga.message}</p>
+        {errorCarga.sinSesion
+          ? <p>Inicia sesión como encargado. <Link to="/login" className="text-primario underline">Ir a iniciar sesión</Link></p>
+          : <button onClick={() => setVersion((v) => v + 1)} className="border border-primario text-primario px-4 py-2 rounded">Reintentar</button>}
+      </PanelEncargado>
+    );
   }
 
   return (
     <PanelEncargado>
       <h1 className="text-3xl font-semibold">Préstamos vigentes</h1>
-      <p className="text-gris text-sm mb-6">{prestamos.length} préstamos activos · {hoy.length} vence hoy · {vencidos.length} vencidos</p>
+      <p className="text-gris text-sm mb-6">{prestamos.length} préstamos activos · {hoy.length} vence hoy · {vencidos.length} vencidos{cargando && ' · actualizando…'}</p>
       {mensaje && <p role="status" className="bg-primario-suave p-3 mb-4">{mensaje}</p>}
       <input
         aria-label="Buscar préstamos"
@@ -132,11 +166,11 @@ export default function Prestamos() {
           prestamo={prestamoRenovar.codigo}
           equipo={prestamoRenovar.equipo}
           unidad={prestamoRenovar.unidad}
-          fechaActual={prestamoRenovar.vence}
-          fechaNueva={fechaNueva}
-          admiteRenovacion={Boolean(equipoRenovar && equipoRenovar.renovacion)}
-          haySolicitudEnEspera={impedimento !== ''}
-          motivoBloqueo={impedimento}
+          fechaActual={mostrarFecha(prestamoRenovar.fin)}
+          fechaNueva={mostrarFecha(prestamoRenovar.finRenovado)}
+          admiteRenovacion={prestamoRenovar.admiteRenovacion}
+          haySolicitudEnEspera={prestamoRenovar.motivoNoRenovar !== ''}
+          motivoBloqueo={prestamoRenovar.motivoNoRenovar}
           onClose={() => setPrestamoRenovar(null)}
           onConfirm={confirmarRenovacion}
         />
