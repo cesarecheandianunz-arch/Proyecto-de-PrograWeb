@@ -2,12 +2,19 @@ import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Pagina from '../../components/Pagina';
 import FotoEquipo from '../../components/FotoEquipo';
-import { categorias } from '../../datos';
+
 import { useInventario } from '../../context/InventarioContext';
 import Paginacion from '../../components/Paginacion';
 
-export default function Catalogo() {
-  const { equiposConConteo, unidades } = useInventario();
+export default function Catalogo() {const {
+      equiposConConteo,
+      unidades,
+      categorias: categoriasBD
+  } = useInventario();
+
+  const categorias = categoriasBD.map(
+      categoria => categoria.nombre
+  );
   const [parametros] = useSearchParams();
   const [busqueda, setBusqueda] = useState(parametros.get('buscar') || '');
   const [categoriaSeleccionada, setCategoriaSeleccionada] = useState('');
