@@ -1,0 +1,52 @@
+name: Deploy Frontend GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v7
+
+      - name: Configurar Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Construir frontend
+        run: npm run build
+        env:
+          VITE_API_URL: https://almacen-equipos-api.onrender.com/api
+
+      - name: Configurar Pages
+        uses: actions/configure-pages@v6
+
+      - name: Subir archivos
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+      - name: Desplegar
+        id: deployment
+        uses: actions/deploy-pages@v5
