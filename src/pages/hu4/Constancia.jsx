@@ -1,24 +1,50 @@
+import { useState, useEffect } from 'react';
 import PanelEncargado from '../../components/PanelEncargado';
 import Pagina from '../../components/Pagina';
 import { Link, useParams, useLocation } from 'react-router-dom';
-import { usePrestamos } from '../../context/PrestamosContext';
-import { useCuenta } from '../../context/CuentaContext';
+import { api } from '../../api/cliente';
 import { mostrarFecha } from '../../utils/prestamos';
 
 export default function Constancia({ tipo = 'encargado' }) {
   const { codigo } = useParams();
-  const { prestamos } = usePrestamos();
-  const { estudiante } = useCuenta();
   const location = useLocation();
-  let prestamo = prestamos.find((p) => p.codigo === codigo);
+  const [prestamo, setPrestamo] = useState(null);
+  const [cargando, setCargando] = useState(Boolean(codigo));
+  const [error, setError] = useState(null);
   let Contenedor = PanelEncargado;
   let volver = '/encargado/solicitudes';
   if (tipo === 'estudiante') {
     Contenedor = Pagina;
     volver = '/mis-solicitudes';
-    if (prestamo && prestamo.estudianteId !== estudiante.id) prestamo = undefined;
   }
-  if (!prestamo) return <Contenedor tipo={tipo}><h1 className="text-2xl my-4">Selecciona un préstamo con entrega registrada</h1><Link to={volver} className="text-primario underline">Volver al listado</Link></Contenedor>;
+
+  // La constancia se pide al API. El servidor comprueba que el estudiante solo vea la suya.
+  useEffect(() => {
+    if (!codigo) return;
+    let vigente = true;
+    async function cargar() {
+      setCargando(true);
+      setError(null);
+      setPrestamo(null);
+      try {
+        const datos = await api('/prestamos/' + encodeURIComponent(codigo) + '/constancia');
+        if (vigente) setPrestamo(datos.constancia);
+      } catch (e) {
+        if (vigente) setError(e);
+      } finally {
+        if (vigente) setCargando(false);
+      }
+    }
+    cargar();
+    return () => { vigente = false; };
+  }, [codigo]);
+
+  if (cargando) return <Contenedor tipo={tipo}><p className="my-4">Cargando constancia…</p></Contenedor>;
+  if (!prestamo) {
+    let titulo = 'Selecciona un préstamo con entrega registrada';
+    if (error && error.status !== 404) titulo = error.message;
+    return <Contenedor tipo={tipo}><h1 className="text-2xl my-4">{titulo}</h1>{error?.sinSesion && <p className="mb-3">Inicia sesión para ver la constancia. <Link to="/login" className="text-primario underline">Iniciar sesión</Link></p>}<Link to={volver} className="text-primario underline">Volver al listado</Link></Contenedor>;
+  }
 
   return (
     <Contenedor tipo={tipo}>
@@ -46,9 +72,9 @@ export default function Constancia({ tipo = 'encargado' }) {
         </div>
 
         <div className="grid grid-cols-2 gap-6 text-sm mb-6">
-          <div><p className="text-xs uppercase text-gris">Estudiante</p>{prestamo.estudiante}<p className="text-gris">Identificador: {prestamo.estudianteId}</p></div>
+          <div><p className="text-xs uppercase text-gris">Estudiante</p>{prestamo.estudiante}<p className="text-gris">{prestamo.estudianteCorreo}</p></div>
           <div><p className="text-xs uppercase text-gris">Curso asociado</p>{prestamo.curso}</div>
-          <div><p className="text-xs uppercase text-gris">Equipo y unidad</p>{prestamo.equipo}<p className="text-gris font-mono">{prestamo.unidad} · Almacén H-102</p></div>
+          <div><p className="text-xs uppercase text-gris">Equipo y unidad</p>{prestamo.equipo}<p className="text-gris font-mono">{prestamo.unidad} · {prestamo.ubicacion}</p></div>
           <div><p className="text-xs uppercase text-gris">Fechas</p>Entrega: <span className="font-mono">{mostrarFecha(prestamo.fechaEntrega)} {prestamo.fechaEntrega.slice(11)}</span><br />Devolución: <span className="font-mono">{mostrarFecha(prestamo.fin)} 19:00</span></div>
         </div>
 

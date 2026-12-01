@@ -1,25 +1,24 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import PanelEncargado from '../../components/PanelEncargado';
 import Etiqueta from '../../components/Etiqueta';
-import { categorias } from '../../datos';
-import { usePrestamos } from '../../context/PrestamosContext';
-import { useInventario } from '../../context/InventarioContext';
-import { mostrarFecha, unidadesDisponibles } from '../../utils/prestamos';
 import Paginacion from '../../components/Paginacion';
+import { api, consulta, avisarCambioEncargado } from '../../api/cliente';
+import { ESTADOS_SOLICITUD, haceTiempo } from '../../api/formato';
+import { mostrarFecha } from '../../utils/prestamos';
 
 export default function Bandeja() {
-  const { solicitudes: lista, prestamos, estudiantes, aprobarSolicitud, rechazarSolicitud } = usePrestamos();
-  const { equipos, unidades } = useInventario();
-  const [filtro, setFiltro] = useState('Enviada');
-  const [aprobando, setAprobando] = useState(null); // solicitud del modal de aprobar
-  const [rechazando, setRechazando] = useState(null); // solicitud del modal de rechazar
-  const [unidad, setUnidad] = useState('');
-  const [motivo, setMotivo] = useState('');
+  // Datos que vienen del API
+  const [solicitudes, setSolicitudes] = useState([]);
+  const [conteos, setConteos] = useState({});
+  const [equipos, setEquipos] = useState([]);
+  const [categorias, setCategorias] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState(null);
+  const [version, setVersion] = useState(0); // al cambiarla se vuelve a pedir la lista
 
-  const [causa, setCausa] = useState('Penalidad pendiente');
-  const [autorizacion, setAutorizacion] = useState(false);
-  const [mensaje, setMensaje] = useState('');
+  // Filtros
+  const [filtro, setFiltro] = useState('ENVIADA');
   const [busqueda, setBusqueda] = useState('');
   const [categoria, setCategoria] = useState('');
   const [equipoFiltro, setEquipoFiltro] = useState('');
@@ -27,29 +26,120 @@ export default function Bandeja() {
   const [hasta, setHasta] = useState('');
   const [pagina, setPagina] = useState(1);
 
-  function abrirAprobacion(solicitud) {
+  // Modales
+  const [aprobando, setAprobando] = useState(null); // solicitud del modal de aprobar
+  const [disponibles, setDisponibles] = useState(null); // null = cargando unidades
+  const [rechazando, setRechazando] = useState(null); // solicitud del modal de rechazar
+  const [unidad, setUnidad] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [causa, setCausa] = useState('Penalidad pendiente');
+  const [autorizacion, setAutorizacion] = useState(false);
+  const [mensaje, setMensaje] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const aprobandoActual = useRef('');
+
+  // Catálogos para los filtros: equipos (HU-2) y categorías (HU-2).
+  useEffect(() => {
+    async function cargarCatalogos() {
+      try {
+        const [listaEquipos, listaCategorias] = await Promise.all([api('/equipos'), api('/catalogos/categorias')]);
+        setEquipos(listaEquipos);
+        setCategorias(listaCategorias.map((c) => c.nombre));
+      } catch {
+        // Sin catálogos los filtros quedan vacíos, pero la bandeja sigue funcionando.
+      }
+    }
+    cargarCatalogos();
+  }, []);
+
+  // La lista se vuelve a pedir cuando cambia un filtro (la búsqueda espera a que termines de escribir).
+  useEffect(() => {
+    let vigente = true;
+    const espera = setTimeout(async () => {
+      setCargando(true);
+      try {
+        const ruta = '/encargado/solicitudes' + consulta({ estado: filtro, buscar: busqueda.trim(), equipoId: equipoFiltro, categoria, desde, hasta });
+        const datos = await api(ruta);
+        if (!vigente) return;
+        setSolicitudes(datos.solicitudes);
+        setConteos(datos.conteos);
+        setErrorCarga(null);
+      } catch (error) {
+        if (vigente) setErrorCarga(error);
+      } finally {
+        if (vigente) setCargando(false);
+      }
+    }, 250);
+    return () => { vigente = false; clearTimeout(espera); };
+  }, [filtro, busqueda, equipoFiltro, categoria, desde, hasta, version]);
+
+  function recargar() {
+    setVersion((v) => v + 1);
+    avisarCambioEncargado();
+  }
+
+  async function abrirAprobacion(solicitud) {
+    aprobandoActual.current = solicitud.codigo;
     setAprobando(solicitud);
     setUnidad('');
     setAutorizacion(false);
     setMensaje('');
+    setDisponibles(null);
+    try {
+      const datos = await api('/encargado/solicitudes/' + solicitud.codigo + '/unidades');
+      if (aprobandoActual.current === solicitud.codigo) setDisponibles(datos.unidades);
+    } catch (error) {
+      if (aprobandoActual.current !== solicitud.codigo) return;
+      setMensaje(error.message);
+      setDisponibles([]);
+    }
   }
-  function aprobar() {
-    const resultado = aprobarSolicitud(aprobando.codigo, unidad, autorizacion);
-    if (resultado.error) { setMensaje(resultado.error); return; }
+  function cerrarAprobacion() {
+    aprobandoActual.current = '';
     setAprobando(null);
-    setMensaje('Solicitud aprobada y unidad asignada.');
   }
-  function rechazar() {
+
+  async function aprobar() {
+    if (enviando) return;
+    if (!unidad) { setMensaje('Selecciona la unidad que se asignará.'); return; }
+    setEnviando(true);
+    try {
+      await api('/encargado/solicitudes/' + aprobando.codigo + '/aprobar', {
+        metodo: 'PATCH',
+        cuerpo: { unidadCodigo: unidad, autorizacionDocente: autorizacion },
+      });
+      cerrarAprobacion();
+      setMensaje('Solicitud aprobada y unidad asignada.');
+      recargar();
+    } catch (error) {
+      setMensaje(error.message);
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  async function rechazar() {
+    if (enviando) return;
     if (!motivo.trim()) { setMensaje('Escribe el detalle del rechazo.'); return; }
-    const resultado = rechazarSolicitud(rechazando.codigo, causa + ': ' + motivo.trim());
-    if (resultado.error) { setMensaje(resultado.error); return; }
-    setRechazando(null);
-    setMotivo('');
-    setMensaje('Solicitud rechazada. El estudiante puede consultar el motivo.');
+    setEnviando(true);
+    try {
+      await api('/encargado/solicitudes/' + rechazando.codigo + '/rechazar', {
+        metodo: 'PATCH',
+        cuerpo: { motivo: causa + ': ' + motivo.trim() },
+      });
+      setRechazando(null);
+      setMotivo('');
+      setMensaje('Solicitud rechazada. El estudiante puede consultar el motivo.');
+      recargar();
+    } catch (error) {
+      setMensaje(error.message);
+    } finally {
+      setEnviando(false);
+    }
   }
+
   function tieneDeuda(solicitud) {
-    const estudiante = estudiantes.find((e) => e.id === solicitud.estudianteId);
-    return Boolean(estudiante && (estudiante.deuda > 0 || estudiante.bloqueada));
+    return solicitud.deuda > 0;
   }
   function claseFiltro(estado) {
     if (filtro === estado) return 'border-primario bg-primario-suave';
@@ -64,54 +154,52 @@ export default function Bandeja() {
     return 'text-gris';
   }
   function descripcionEstudiante(solicitud) {
-    const estudiante = estudiantes.find((e) => e.id === solicitud.estudianteId);
-    if (!estudiante) return solicitud.carrera;
-    if (estudiante.deuda > 0) return estudiante.carrera + ' · Deuda S/ ' + estudiante.deuda.toFixed(2);
-    if (estudiante.bloqueada) return estudiante.carrera + ' · Cuenta bloqueada';
-    return estudiante.carrera;
+    if (solicitud.deuda > 0) return solicitud.carrera + ' · Deuda S/ ' + solicitud.deuda.toFixed(2);
+    return solicitud.carrera;
   }
   function claseUnidad(codigo) {
     if (unidad === codigo) return 'border-primario bg-primario-suave';
     return 'border-borde';
   }
-  const contar = (estado) => lista.filter((s) => s.estado === estado).length;
-  let filtradas = lista;
-  if (filtro !== '') filtradas = filtradas.filter((s) => s.estado === filtro);
-  if (equipoFiltro !== '') filtradas = filtradas.filter((s) => s.equipoId === Number(equipoFiltro));
-  if (categoria !== '') filtradas = filtradas.filter((s) => equipos.filter((e) => e.id === s.equipoId && e.categoria === categoria).length > 0);
-  if (desde) filtradas = filtradas.filter((s) => s.fin >= desde);
-  if (hasta) filtradas = filtradas.filter((s) => s.inicio <= hasta);
-  if (busqueda.trim()) filtradas = filtradas.filter((s) => (s.estudiante + ' ' + s.curso + ' ' + s.equipo).toLowerCase().includes(busqueda.trim().toLowerCase()));
-  const paginas = Math.max(1, Math.ceil(filtradas.length / 8));
+
+  let total = 0;
+  for (const estado of Object.keys(ESTADOS_SOLICITUD)) total += conteos[estado] || 0;
+  const paginas = Math.max(1, Math.ceil(solicitudes.length / 8));
   const paginaActual = Math.min(pagina, paginas);
-  const visibles = filtradas.slice((paginaActual - 1) * 8, paginaActual * 8);
-  let disponibles = [];
-  let equipoAprobando;
-  if (aprobando) {
-    disponibles = unidadesDisponibles(aprobando.equipoId, aprobando.inicio, aprobando.fin, unidades, lista, prestamos);
-    equipoAprobando = equipos.find((e) => e.id === aprobando.equipoId);
+  const visibles = solicitudes.slice((paginaActual - 1) * 8, paginaActual * 8);
+
+  if (errorCarga && solicitudes.length === 0) {
+    return (
+      <PanelEncargado>
+        <h1 className="text-3xl font-semibold mb-4">Bandeja de solicitudes</h1>
+        <p role="alert" className="bg-red-50 border-l-4 border-peligro p-3 mb-3">{errorCarga.message}</p>
+        {errorCarga.sinSesion
+          ? <p>Inicia sesión como encargado para ver las solicitudes. <Link to="/login" className="text-primario underline">Ir a iniciar sesión</Link></p>
+          : <button onClick={() => setVersion((v) => v + 1)} className="border border-primario text-primario px-4 py-2 rounded">Reintentar</button>}
+      </PanelEncargado>
+    );
   }
 
   return (
     <PanelEncargado>
       <h1 className="text-3xl font-semibold">Bandeja de solicitudes</h1>
-      <p className="text-gris text-sm mb-4">{lista.length} solicitudes · Almacén H-102</p>
+      <p className="text-gris text-sm mb-4">{total} solicitudes{cargando && ' · actualizando…'}</p>
 
       <div className="flex flex-wrap gap-2 mb-4">
-        {['Enviada', 'Aprobada', 'Rechazada', 'Entregada', 'Devuelta', 'Retirada'].map((e) => (
+        {Object.entries(ESTADOS_SOLICITUD).map(([estado, etiqueta]) => (
           <button
-            key={e}
-            onClick={() => { setFiltro(e); setPagina(1); }}
-            className={'border rounded px-4 py-2 text-sm ' + claseFiltro(e)}
+            key={estado}
+            onClick={() => { setFiltro(estado); setPagina(1); }}
+            className={'border rounded px-4 py-2 text-sm ' + claseFiltro(estado)}
           >
-            {e}s <b className="font-mono">{contar(e)}</b>
+            {etiqueta}s <b className="font-mono">{conteos[estado] || 0}</b>
           </button>
         ))}
       </div>
 
       <div className="bg-red-50 border-l-4 border-peligro p-3 text-sm mb-4">
         <b>Aviso de deuda pendiente.</b>{' '}
-        {lista.filter((s) => tieneDeuda(s)).length} solicitudes corresponden a estudiantes con deuda o bloqueo.
+        {solicitudes.filter((s) => tieneDeuda(s)).length} solicitudes de esta lista corresponden a estudiantes con deuda.
         <Link
           to="/encargado/historial"
           className="ml-2 text-primario underline font-semibold"
@@ -160,7 +248,7 @@ export default function Bandeja() {
           className="text-primario underline"
         >Limpiar filtros</button>
       </div>
-      <p className="text-sm text-gris mb-3">{filtradas.length} coincidencias</p>
+      <p className="text-sm text-gris mb-3">{solicitudes.length} coincidencias</p>
       <div className="overflow-x-auto"><table className="w-full bg-white border border-borde text-sm">
         <thead className="bg-gray-50 text-xs uppercase text-gris text-left">
           <tr>
@@ -183,24 +271,25 @@ export default function Bandeja() {
               <td className="p-3">{s.equipo}</td>
               <td className="p-3 font-mono">{mostrarFecha(s.inicio)} → {mostrarFecha(s.fin)}</td>
               <td className="p-3 text-gris">{s.motivo}</td>
-              <td className="p-3 font-mono">{s.hace}</td>
-              <td className="p-3"><Etiqueta estado={s.estado} /></td>
+              <td className="p-3 font-mono">{haceTiempo(s.creada)}</td>
+              <td className="p-3"><Etiqueta estado={ESTADOS_SOLICITUD[s.estado]} /></td>
               <td className="p-3">
-                {s.estado === 'Enviada' && (
+                {s.estado === 'ENVIADA' && (
                   <div className="flex gap-2">
                     <button onClick={() => abrirAprobacion(s)} className="bg-primario text-white px-3 py-1 rounded">Aprobar</button>
                     <button onClick={() => { setRechazando(s); setMotivo(''); setMensaje(''); }} className="border border-peligro text-peligro px-3 py-1 rounded">Rechazar</button>
                   </div>
                 )}
-                {s.estado === 'Aprobada' && <Link to={`/encargado/entrega/${s.codigo}`} className="text-primario">Registrar entrega</Link>}
-                {(s.estado === 'Entregada' || s.estado === 'Devuelta') && <Link to={`/encargado/constancia/${s.codigo}`} className="text-primario underline">Ver constancia</Link>}
-                {s.estado === 'Rechazada' && <button onClick={() => setMensaje(s.motivoRechazo || 'No cumplía las condiciones del préstamo.')} className="text-primario underline">Ver motivo</button>}
+                {s.estado === 'APROBADA' && <Link to={`/encargado/entrega/${s.codigo}`} className="text-primario">Registrar entrega</Link>}
+                {(s.estado === 'ENTREGADA' || s.estado === 'DEVUELTA') && <Link to={`/encargado/constancia/${s.codigo}`} className="text-primario underline">Ver constancia</Link>}
+                {s.estado === 'RECHAZADA' && <button onClick={() => setMensaje(s.motivoRechazo || 'No cumplía las condiciones del préstamo.')} className="text-primario underline">Ver motivo</button>}
               </td>
             </tr>
           ))}
         </tbody>
       </table></div>
-      {visibles.length === 0 && <p className="bg-white p-6 text-center">No hay solicitudes con esos filtros.</p>}
+      {cargando && visibles.length === 0 && <p className="bg-white p-6 text-center">Cargando solicitudes…</p>}
+      {!cargando && visibles.length === 0 && <p className="bg-white p-6 text-center">No hay solicitudes con esos filtros.</p>}
       <Paginacion pagina={paginaActual} paginas={paginas} onCambiar={setPagina} />
 
       {/* Modal aprobar */}
@@ -210,7 +299,8 @@ export default function Bandeja() {
             <h2 className="text-xl font-semibold">Aprobar solicitud</h2>
             <p className="text-sm text-gris mb-4">{aprobando.estudiante} · {aprobando.equipo} · {mostrarFecha(aprobando.inicio)} → {mostrarFecha(aprobando.fin)}</p>
             <p className="text-xs font-semibold uppercase mb-2">Unidad a asignar</p>
-            {disponibles.map((actual) => {
+            {disponibles === null && <p className="text-gris">Buscando unidades disponibles…</p>}
+            {disponibles && disponibles.map((actual) => {
               const u = actual.codigo;
               return (
               <label
@@ -220,13 +310,13 @@ export default function Bandeja() {
                 <input type="radio" checked={unidad === u} onChange={() => setUnidad(u)} /> {u}
               </label>
             ); })}
-            {disponibles.length === 0 && <p className="text-peligro">No hay unidades disponibles en ese rango.</p>}
-            {tieneDeuda(aprobando) && <p className="text-peligro">El estudiante tiene deuda o bloqueo. <Link to={`/encargado/historial/${aprobando.estudianteId}`} className="underline">Ver historial</Link></p>}
-            {equipoAprobando && equipoAprobando.autorizacion && <label className="block my-3"><input type="checkbox" checked={autorizacion} onChange={(e) => setAutorizacion(e.target.checked)} /> Recibí la autorización del docente.</label>}
+            {disponibles && disponibles.length === 0 && <p className="text-peligro">No hay unidades disponibles en ese rango.</p>}
+            {tieneDeuda(aprobando) && <p className="text-peligro">El estudiante tiene una deuda de S/ {aprobando.deuda.toFixed(2)}. <Link to={`/encargado/historial/${aprobando.estudianteId}`} className="underline">Ver historial</Link></p>}
+            {aprobando.requiereAutorizacion && <label className="block my-3"><input type="checkbox" checked={autorizacion} onChange={(e) => setAutorizacion(e.target.checked)} /> Recibí la autorización del docente.</label>}
             {mensaje && <p role="alert" className="text-peligro">{mensaje}</p>}
             <div className="flex justify-end gap-2 mt-4">
-              <button onClick={() => setAprobando(null)} className="border border-primario text-primario px-4 py-2 rounded">Cancelar</button>
-              <button onClick={aprobar} className="bg-primario text-white px-4 py-2 rounded">Aprobar y asignar</button>
+              <button onClick={cerrarAprobacion} className="border border-primario text-primario px-4 py-2 rounded">Cancelar</button>
+              <button onClick={aprobar} disabled={enviando} className="bg-primario text-white px-4 py-2 rounded disabled:opacity-50">{enviando ? 'Aprobando…' : 'Aprobar y asignar'}</button>
             </div>
           </div>
         </div>
@@ -251,13 +341,14 @@ export default function Bandeja() {
             <textarea
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
+              maxLength={250}
               placeholder="Detalle (lo verá el estudiante)"
               className="w-full border border-borde rounded px-3 py-2 mb-3"
             />
             <div className="flex justify-end gap-2">
               <button onClick={() => setRechazando(null)} className="border border-primario text-primario px-4 py-2 rounded">Cancelar</button>
               {mensaje && <p role="alert" className="text-peligro">{mensaje}</p>}
-              <button onClick={rechazar} className="bg-peligro text-white px-4 py-2 rounded">Rechazar</button>
+              <button onClick={rechazar} disabled={enviando} className="bg-peligro text-white px-4 py-2 rounded disabled:opacity-50">{enviando ? 'Rechazando…' : 'Rechazar'}</button>
             </div>
           </div>
         </div>

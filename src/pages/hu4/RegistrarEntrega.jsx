@@ -1,34 +1,69 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import PanelEncargado from '../../components/PanelEncargado';
-import { usePrestamos } from '../../context/PrestamosContext';
-import { useInventario } from '../../context/InventarioContext';
+import { api, consulta, avisarCambioEncargado } from '../../api/cliente';
 import { hoyISO, mostrarFecha } from '../../utils/prestamos';
 
 export default function RegistrarEntrega() {
   const navigate = useNavigate();
   const { codigo } = useParams();
-  const { solicitudes, registrarEntrega } = usePrestamos();
-  const { equipos } = useInventario();
-  const solicitud = solicitudes.find((s) => s.codigo === codigo);
+  const [solicitud, setSolicitud] = useState(null);
+  const [aprobadas, setAprobadas] = useState([]); // lista para elegir cuando no hay código en la URL
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState(null);
   const [accesorios, setAccesorios] = useState([]);
   const [fecha, setFecha] = useState(hoyISO() + 'T09:00');
   const [observaciones, setObservaciones] = useState('');
   const [error, setError] = useState('');
-  useEffect(() => {
-    const equipo = equipos.find((e) => e.id === solicitud?.equipoId);
-    let lista = [];
-    if (equipo) lista = (equipo.accesorios || []).map((nombre) => ({ nombre, entregado: true }));
-    setAccesorios(lista);
-    setFecha(hoyISO() + 'T09:00');
-    setObservaciones('');
-    setError('');
-  }, [codigo, solicitud?.equipoId, equipos]);
+  const [guardando, setGuardando] = useState(false);
 
-  function guardar() {
-    const resultado = registrarEntrega(codigo, { fecha, accesorios, observaciones });
-    if (resultado.error) { setError(resultado.error); return; }
-    navigate('/encargado/constancia/' + codigo, { state: { mensaje: 'Entrega registrada correctamente.' } });
+  // Cada vez que cambia el código se pide la solicitud (o la lista de aprobadas) al API.
+  useEffect(() => {
+    let vigente = true;
+    async function cargar() {
+      setCargando(true);
+      setErrorCarga(null);
+      setSolicitud(null);
+      setError('');
+      setObservaciones('');
+      setFecha(hoyISO() + 'T09:00');
+      try {
+        if (codigo) {
+          const datos = await api('/encargado/solicitudes/' + encodeURIComponent(codigo));
+          if (!vigente) return;
+          setSolicitud(datos.solicitud);
+          // Los accesorios salen del equipo; el encargado desmarca los que no entrega.
+          setAccesorios((datos.solicitud.accesorios || []).map((nombre) => ({ nombre, entregado: true })));
+        } else {
+          const datos = await api('/encargado/solicitudes' + consulta({ estado: 'APROBADA' }));
+          if (vigente) setAprobadas(datos.solicitudes);
+        }
+      } catch (e) {
+        if (vigente) setErrorCarga(e);
+      } finally {
+        if (vigente) setCargando(false);
+      }
+    }
+    cargar();
+    return () => { vigente = false; };
+  }, [codigo]);
+
+  async function guardar() {
+    if (guardando) return;
+    setGuardando(true);
+    setError('');
+    try {
+      await api('/encargado/prestamos', {
+        metodo: 'POST',
+        cuerpo: { solicitudCodigo: codigo, fecha, accesorios, observaciones },
+      });
+      avisarCambioEncargado();
+      navigate('/encargado/constancia/' + codigo, { state: { mensaje: 'Entrega registrada correctamente.' } });
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setGuardando(false);
+    }
   }
 
   function claseAccesorio(entregado) {
@@ -43,11 +78,20 @@ export default function RegistrarEntrega() {
     }));
   }
 
-  if (!solicitud || solicitud.estado !== 'Aprobada') return (
+  if (cargando) return <PanelEncargado><p>Cargando solicitud…</p></PanelEncargado>;
+
+  if (errorCarga && errorCarga.status !== 404) return (
+    <PanelEncargado>
+      <p role="alert" className="bg-red-50 border-l-4 border-peligro p-3 mb-3">{errorCarga.message}</p>
+      {errorCarga.sinSesion && <p>Inicia sesión como encargado. <Link to="/login" className="text-primario underline">Ir a iniciar sesión</Link></p>}
+    </PanelEncargado>
+  );
+
+  if (!solicitud || solicitud.estado !== 'APROBADA') return (
     <PanelEncargado>
       <h1 className="text-2xl mb-4">Selecciona una solicitud aprobada para registrar su entrega</h1>
       <Link to="/encargado/solicitudes" className="text-primario underline">Ir a la bandeja de solicitudes</Link>
-      {solicitudes.filter((s) => s.estado === 'Aprobada').map((s) => <Link key={s.codigo} to={'/encargado/entrega/' + s.codigo} className="block bg-white border border-borde rounded p-4 mt-3">{s.codigo} · {s.equipo} · {s.estudiante}</Link>)}
+      {aprobadas.map((s) => <Link key={s.codigo} to={'/encargado/entrega/' + s.codigo} className="block bg-white border border-borde rounded p-4 mt-3">{s.codigo} · {s.equipo} · {s.estudiante}</Link>)}
     </PanelEncargado>
   );
 
@@ -86,13 +130,13 @@ export default function RegistrarEntrega() {
           </div>
           <div className="col-span-2">
             <label className="block text-xs font-semibold uppercase mb-1">Observaciones del estado inicial</label>
-            <textarea value={observaciones} onChange={(e) => setObservaciones(e.target.value)} className="w-full border border-borde rounded px-3 py-2" />
+            <textarea value={observaciones} maxLength={500} onChange={(e) => setObservaciones(e.target.value)} className="w-full border border-borde rounded px-3 py-2" />
           </div>
         </div>
 
         <div className="flex justify-end gap-2 mt-6">
           <button onClick={() => navigate('/encargado/solicitudes')} className="text-primario underline px-4">Cancelar</button>
-          <button onClick={guardar} className="bg-primario text-white px-4 py-2 rounded">Registrar entrega y generar constancia</button>
+          <button onClick={guardar} disabled={guardando} className="bg-primario text-white px-4 py-2 rounded disabled:opacity-50">{guardando ? 'Registrando…' : 'Registrar entrega y generar constancia'}</button>
         </div>
       </div>
     </PanelEncargado>
