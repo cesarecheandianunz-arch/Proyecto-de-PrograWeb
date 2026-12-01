@@ -3,6 +3,7 @@ import PanelEncargado from '../../components/PanelEncargado';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { hoyISO, mostrarFecha, diasEntre } from '../../utils/prestamos';
 import SelectorFotos from '../../components/SelectorFotos';
+import { apiFetch } from '../../utils/api'; // envía el token de sesión y usa VITE_API_URL
 
 export default function Devolucion() {
   const { codigo: codigoRuta } = useParams();
@@ -44,15 +45,7 @@ export default function Devolucion() {
     }
 
     try {
-      const response = await fetch('/api/encargado/historial', {
-        credentials: 'include'
-      });
-
-      const datos = await response.json();
-
-      if (!response.ok) {
-        throw new Error(datos.error || 'No se pudieron consultar los préstamos.');
-      }
+      const datos = await apiFetch('/encargado/historial');
 
       const lista = (datos.estudiantes || []).flatMap(registro =>
         (registro.prestamos || []).map(p => ({
@@ -122,31 +115,19 @@ export default function Devolucion() {
     setMensaje('');
 
     try {
-      const response = await fetch(
-        '/api/encargado/prestamos/' +
-        encodeURIComponent(cargado) +
-        '/devolucion',
+      const datos = await apiFetch(
+        '/encargado/prestamos/' + encodeURIComponent(cargado) + '/devolucion',
         {
           method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
+          body: {
             fecha: fechaRetorno,
             estadoRetorno,
             accesorios,
             descripcion,
             mantenimiento
-          })
+          }
         }
       );
-
-      const datos = await response.json();
-
-      if (!response.ok) {
-        throw new Error(datos.error || 'No se pudo registrar la devolución.');
-      }
 
       setMensaje(
         'Devolución registrada. ' +
