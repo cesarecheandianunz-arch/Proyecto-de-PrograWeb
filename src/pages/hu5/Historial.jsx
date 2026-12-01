@@ -57,8 +57,10 @@ export default function Historial() {
     );
   }
 
-  const registro = estudianteId
-    ? estudiantes.find(e => e.estudiante.id === estudianteId)
+  // useParams devuelve un String.
+// PostgreSQL devuelve el ID del estudiante como Int.
+const registro = estudianteId
+    ? estudiantes.find(e => e.estudiante.id === Number(estudianteId))
     : estudiantes[0];
 
   if (!registro) {
