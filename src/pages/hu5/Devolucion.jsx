@@ -4,6 +4,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { hoyISO, mostrarFecha, diasEntre } from '../../utils/prestamos';
 import SelectorFotos from '../../components/SelectorFotos';
 import { apiFetch } from '../../utils/api'; // envía el token de sesión y usa VITE_API_URL
+import { avisarCambioEncargado } from '../../api/cliente';
 
 export default function Devolucion() {
   const { codigo: codigoRuta } = useParams();
@@ -97,6 +98,13 @@ export default function Devolucion() {
   }
 
 
+  useEffect(() => {
+    if (codigoRuta) {
+      setCodigo(codigoRuta);
+      cargarPrestamo(codigoRuta);
+    }
+  }, [codigoRuta]);
+
   function buscarPrestamo() { cargarPrestamo(codigo); }
   function marcarAccesorio(index) {
     setAccesorios((actuales) => actuales.map((accesorio, i) => {
@@ -128,6 +136,8 @@ export default function Devolucion() {
           }
         }
       );
+      
+      avisarCambioEncargado();
 
       setMensaje(
         'Devolución registrada. ' +
