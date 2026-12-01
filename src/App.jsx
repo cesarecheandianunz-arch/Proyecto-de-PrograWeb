@@ -29,6 +29,7 @@ import Prestamos from './pages/hu4/Prestamos';
 // HU-5 Devoluciones
 import Devolucion from './pages/hu5/Devolucion';
 import Historial from './pages/hu5/Historial';
+import MisPrestamos from './pages/hu5/MisPrestamos';
 
 export default function App() {
   return (
@@ -68,6 +69,7 @@ export default function App() {
       <Route path="/encargado/devolucion/:codigo" element={<Devolucion />} />
       <Route path="/encargado/historial" element={<Historial />} />
       <Route path="/encargado/historial/:estudianteId" element={<Historial />} />
+      <Route path="/mis-prestamos" element={<MisPrestamos />} />
 
       <Route path="*" element={<Error codigo={404} />} />
     </Routes>
