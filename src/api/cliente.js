@@ -1,7 +1,9 @@
 // Cliente único para hablar con la API. Todas las pantallas lo usan (en vez de repetir fetch).
 // En desarrollo, Vite reenvía /api al backend (vite.config.js). Al desplegar, define VITE_API_URL
 // con la URL del API en Render, por ejemplo: https://almacen-api.onrender.com/api
-const BASE = import.meta.env.VITE_API_URL || '/api';
+import { leerToken } from '../utils/api';
+
+const BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, ''); // sin '/' final
 
 // Error con el estado HTTP y el cuerpo que devolvió la API ({ error } o { errores }).
 export class ErrorApi extends Error {
@@ -15,12 +17,16 @@ export class ErrorApi extends Error {
 }
 
 export async function api(ruta, { metodo = 'GET', cuerpo } = {}) {
+  // La sesión de HU-1 es un token (JWT): se envía en la cabecera Authorization, no en una cookie.
+  const token = leerToken();
+  const cabeceras = {};
+  if (cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json';
+  if (token) cabeceras.Authorization = 'Bearer ' + token;
   let respuesta;
   try {
     respuesta = await fetch(BASE + ruta, {
       method: metodo,
-      credentials: 'include', // envía la cookie de sesión
-      headers: cuerpo === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers: cabeceras,
       body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
     });
   } catch {

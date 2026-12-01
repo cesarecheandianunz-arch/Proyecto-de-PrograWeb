@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import PanelEncargado from '../../components/PanelEncargado';
 import { mostrarFecha } from '../../utils/prestamos';
+import { apiFetch } from '../../utils/api'; // envía el token de sesión y usa VITE_API_URL
 
 export default function Historial() {
   const { estudianteId } = useParams();
@@ -18,15 +19,7 @@ export default function Historial() {
     setError('');
 
     try {
-      const response = await fetch('/api/encargado/historial', {
-        credentials: 'include'
-      });
-
-      const datos = await response.json();
-
-      if (!response.ok) {
-        throw new Error(datos.error || 'No se pudo cargar el historial.');
-      }
+      const datos = await apiFetch('/encargado/historial');
 
       setEstudiantes(datos.estudiantes || []);
     } catch (err) {
@@ -103,24 +96,14 @@ const registro = estudianteId
     )) return;
 
     try {
-      const response = await fetch('/api/encargado/pagos', {
+      await apiFetch('/encargado/pagos', {
         method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
+        body: {
           estudianteId: estudiante.id,
           monto: deuda,
           nota: 'Pago total de penalidad'
-        })
+        }
       });
-
-      const datos = await response.json();
-
-      if (!response.ok) {
-        throw new Error(datos.error || 'No se pudo registrar el pago.');
-      }
 
       await cargarHistorial();
       setMensaje('Pago registrado correctamente.');
