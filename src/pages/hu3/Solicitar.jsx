@@ -1,38 +1,87 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import Pagina from '../../components/Pagina';
 import CampoInventario from '../../components/CampoInventario';
 import { useInventario } from '../../context/InventarioContext';
-import { usePrestamos } from '../../context/PrestamosContext';
 import { useCuenta } from '../../context/CuentaContext';
-import { cursos } from '../../datos';
-import { hoyISO, diasEntre, unidadesDisponibles } from '../../utils/prestamos';
+import { apiFetch } from '../../utils/api';
+import { hoyISO, diasEntre } from '../../utils/prestamos';
 
+// HU-3 · Solicitar préstamo con la API
+//   GET  /api/catalogos/cursos                         → cursos del formulario
+//   GET  /api/equipos/:id/disponibilidad?inicio=&fin=  → unidades libres en el rango
+//   POST /api/solicitudes                              → registra la solicitud del estudiante de la sesión
 export default function Solicitar() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { equiposConConteo, unidades } = useInventario();
-  const { solicitudes, prestamos, crearSolicitud } = usePrestamos();
-  const { estudiante } = useCuenta();
+  const { equiposConConteo, cargando: cargandoInventario } = useInventario();
+  const { usuario, cargando } = useCuenta();
   const equipo = equiposConConteo.find((e) => e.id === Number(id));
   const [inicio, setInicio] = useState(hoyISO());
   const [fin, setFin] = useState('');
   const [curso, setCurso] = useState('');
   const [motivo, setMotivo] = useState('');
   const [acepta, setAcepta] = useState(false);
+  const [cursos, setCursos] = useState([]);
+  const [disponibles, setDisponibles] = useState(null);
   const [errores, setErrores] = useState({});
   const [mensaje, setMensaje] = useState('');
+  const [enviando, setEnviando] = useState(false);
+
+  useEffect(() => {
+    apiFetch('/catalogos/cursos').then((datos) => setCursos(datos.cursos)).catch(() => setCursos([]));
+  }, []);
+
+  // Cada vez que cambian las fechas se pregunta a la API cuántas unidades quedan libres
+  useEffect(() => {
+    let cancelado = false;
+    setDisponibles(null);
+    if (!inicio || !fin || !equipo) return undefined;
+    apiFetch(`/equipos/${equipo.id}/disponibilidad?inicio=${inicio}&fin=${fin}`)
+      .then((datos) => { if (!cancelado) setDisponibles(datos.disponibles); })
+      .catch(() => { if (!cancelado) setDisponibles(null); });
+    return () => { cancelado = true; };
+  }, [inicio, fin, equipo?.id]);
+
+  if (cargando || cargandoInventario) return <Pagina tipo="estudiante"><p className="text-gris">Cargando…</p></Pagina>;
+  if (!usuario) {
+    return (
+      <Pagina tipo="estudiante">
+        <div className="max-w-md mx-auto bg-white border border-borde rounded p-8 mt-8 text-center">
+          <h1 className="text-2xl font-semibold mb-2">Inicia sesión para solicitar</h1>
+          <p className="text-gris mb-4">Necesitamos saber quién pide el equipo.</p>
+          <Link to="/login" className="inline-block bg-primario text-white px-4 py-2 rounded">Ir al inicio de sesión</Link>
+        </div>
+      </Pagina>
+    );
+  }
+  if (usuario.rol !== 'ESTUDIANTE') {
+    return <Pagina tipo="estudiante"><p className="bg-amber-50 p-3">Solo los estudiantes pueden solicitar préstamos.</p><Link to="/catalogo" className="text-primario underline">Volver al catálogo</Link></Pagina>;
+  }
   if (!equipo) return <Pagina tipo="estudiante"><p>Equipo no encontrado.</p><Link to="/catalogo">Volver al catálogo</Link></Pagina>;
-  const disponibles = unidadesDisponibles(equipo.id, inicio, fin, unidades, solicitudes, prestamos);
+
   let duracion = 'Selecciona las fechas';
   if (inicio && fin) duracion = diasEntre(inicio, fin) + ' de ' + equipo.duracion + ' días';
 
-  function enviarSolicitud(evento) {
+  async function enviarSolicitud(evento) {
     evento.preventDefault();
-    const resultado = crearSolicitud({ equipoId: equipo.id, estudianteId: estudiante.id, inicio, fin, curso, motivo, acepta });
-    setErrores(resultado.errores || {});
-    if (resultado.error) { setMensaje(resultado.error); return; }
-    navigate('/mis-solicitudes', { state: { mensaje: 'Solicitud ' + resultado.codigo + ' enviada correctamente.' } });
+    setMensaje('');
+    if (!acepta) {
+      setErrores({ acepta: 'Debes aceptar las condiciones del préstamo.' });
+      return;
+    }
+    setErrores({});
+    setEnviando(true);
+    try {
+      const datos = await apiFetch('/solicitudes', { method: 'POST', body: { equipoId: equipo.id, curso, motivo, inicio, fin } });
+      navigate('/mis-solicitudes', { state: { mensaje: 'Solicitud ' + datos.solicitud.codigo + ' enviada correctamente.' } });
+    } catch (err) {
+      if (!err.status) { setMensaje('No se pudo conectar con el servidor. Intenta otra vez.'); return; }
+      setErrores(err.errores || {});
+      setMensaje(err.message);
+    } finally {
+      setEnviando(false);
+    }
   }
 
   return (
@@ -94,13 +143,13 @@ export default function Solicitar() {
           <p className="text-sm text-gris">Mínimo 20 caracteres. El encargado lo verá al evaluar tu solicitud.</p>
           <div className="flex justify-end gap-3">
             <Link to={`/catalogo/${id}`} className="border border-primario text-primario px-4 py-2 rounded">Cancelar</Link>
-            <button type="submit" className="bg-primario text-white px-4 py-2 rounded">Enviar solicitud</button>
+            <button type="submit" disabled={enviando} className="bg-primario text-white px-4 py-2 rounded disabled:opacity-60">{enviando ? 'Enviando…' : 'Enviar solicitud'}</button>
           </div>
         </div>
         <aside className="bg-white border border-borde rounded p-6 space-y-4 self-start">
           <h2 className="text-xl font-semibold">{equipo.nombre}</h2>
           <p>{equipo.marca} · {equipo.libres} de {equipo.total} unidades libres hoy.</p>
-          {inicio && fin && <p>{disponibles.length} unidades disponibles en el rango seleccionado.</p>}
+          {disponibles !== null && <p>{disponibles} unidades disponibles en el rango seleccionado.</p>}
           <h3 className="font-semibold">Condiciones que aceptas</h3>
           <p>Recojo y devolución en Almacén H-102 antes de las 19:00. Verificación de accesorios en la entrega y el retorno. Penalidad de S/ {Number(equipo.penalidad ?? 15).toFixed(2)} por día de retraso.</p>
           {equipo.autorizacion && <p>Requiere autorización del docente.</p>}
