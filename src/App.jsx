@@ -1,3 +1,4 @@
+import RutaProtegida from './components/RutaProtegida';
 import { Routes, Route } from 'react-router-dom';
 
 // HU-1 Cuenta y acceso
@@ -31,9 +32,12 @@ import Devolucion from './pages/hu5/Devolucion';
 import Historial from './pages/hu5/Historial';
 import MisPrestamos from './pages/hu5/MisPrestamos';
 
+
 export default function App() {
   return (
     <Routes>
+
+      {/* Rutas públicas */}
       <Route path="/" element={<Inicio />} />
       <Route path="/login" element={<Login />} />
       <Route path="/registro" element={<Registro />} />
@@ -43,35 +47,55 @@ export default function App() {
       <Route path="/acceso-denegado" element={<Error codigo={403} />} />
       <Route path="/ayuda" element={<Informacion />} />
       <Route path="/reglamento" element={<Informacion reglamento />} />
-      <Route path="/encargado/ayuda" element={<Informacion manual />} />
-      <Route path="/encargado/aprobaciones" element={<AprobarEncargados />} />
 
       <Route path="/catalogo" element={<Catalogo />} />
       <Route path="/equipos/:id" element={<FichaPublicaEquipo />} />
       <Route path="/catalogo/:id" element={<DetalleCatalogo />} />
-      <Route path="/catalogo/:id/solicitar" element={<Solicitar />} />
-      <Route path="/mis-solicitudes" element={<MisSolicitudes />} />
-      <Route path="/mis-solicitudes/:codigo" element={<DetalleSolicitud />} />
-      <Route path="/mis-solicitudes/:codigo/constancia" element={<Constancia tipo="estudiante" />} />
 
-      <Route path="/encargado/inventario" element={<Inventario />} />
-      <Route path="/encargado/nuevo-equipo" element={<NuevoEquipo />} />
-      <Route path="/encargado/equipo/:id" element={<DetalleEquipo />} />
-      <Route path="/encargado/equipo/:id/condiciones" element={<DetalleEquipo />} />
-      <Route path="/encargado/equipo/:id/editar" element={<NuevoEquipo />} />
-      <Route path="/encargado/solicitudes" element={<Bandeja />} />
-      <Route path="/encargado/entrega" element={<RegistrarEntrega />} />
-      <Route path="/encargado/entrega/:codigo" element={<RegistrarEntrega />} />
-      <Route path="/encargado/constancia" element={<Constancia />} />
-      <Route path="/encargado/constancia/:codigo" element={<Constancia />} />
-      <Route path="/encargado/prestamos" element={<Prestamos />} />
-      <Route path="/encargado/devolucion" element={<Devolucion />} />
-      <Route path="/encargado/devolucion/:codigo" element={<Devolucion />} />
-      <Route path="/encargado/historial" element={<Historial />} />
-      <Route path="/encargado/historial/:estudianteId" element={<Historial />} />
-      <Route path="/mis-prestamos" element={<MisPrestamos />} />
+      {/* Exclusivo para estudiantes */}
+      <Route element={<RutaProtegida roles={['ESTUDIANTE']} />}>
+
+        <Route path="/catalogo/:id/solicitar" element={<Solicitar />} />
+        <Route path="/mis-solicitudes" element={<MisSolicitudes />} />
+        <Route path="/mis-solicitudes/:codigo" element={<DetalleSolicitud />} />
+        <Route path="/mis-solicitudes/:codigo/constancia" element={<Constancia tipo="estudiante" />} />
+        <Route path="/mis-prestamos" element={<MisPrestamos />} />
+
+      </Route>
+
+      {/* Exclusivo para encargados y jefes */}
+      <Route element={<RutaProtegida roles={['ENCARGADO', 'JEFE']} />}>
+
+        <Route path="/encargado/ayuda" element={<Informacion manual />} />
+
+        <Route path="/encargado/inventario" element={<Inventario />} />
+        <Route path="/encargado/nuevo-equipo" element={<NuevoEquipo />} />
+        <Route path="/encargado/equipo/:id" element={<DetalleEquipo />} />
+        <Route path="/encargado/equipo/:id/condiciones" element={<DetalleEquipo />} />
+        <Route path="/encargado/equipo/:id/editar" element={<NuevoEquipo />} />
+
+        <Route path="/encargado/solicitudes" element={<Bandeja />} />
+        <Route path="/encargado/entrega" element={<RegistrarEntrega />} />
+        <Route path="/encargado/entrega/:codigo" element={<RegistrarEntrega />} />
+        <Route path="/encargado/constancia" element={<Constancia />} />
+        <Route path="/encargado/constancia/:codigo" element={<Constancia />} />
+        <Route path="/encargado/prestamos" element={<Prestamos />} />
+
+        <Route path="/encargado/devolucion" element={<Devolucion />} />
+        <Route path="/encargado/devolucion/:codigo" element={<Devolucion />} />
+        <Route path="/encargado/historial" element={<Historial />} />
+        <Route path="/encargado/historial/:estudianteId" element={<Historial />} />
+
+      </Route>
+
+      {/* Exclusivo para el jefe */}
+      <Route element={<RutaProtegida roles={['JEFE']} />}>
+        <Route path="/encargado/aprobaciones" element={<AprobarEncargados />} />
+      </Route>
 
       <Route path="*" element={<Error codigo={404} />} />
+
     </Routes>
   );
 }
+

@@ -25,7 +25,11 @@ export default function Navbar({ tipo = 'publico' }) {
             <Link to="/reglamento">Reglas del préstamo</Link>
             <Link to="/ayuda">Ayuda</Link>
             <Link to="/catalogo">Vista del estudiante</Link>
-            <Link to="/encargado/inventario">Vista del encargado</Link>
+            {['ENCARGADO', 'JEFE'].includes(usuario?.rol) && (
+    <Link to="/encargado/inventario">
+        Vista del encargado
+    </Link>
+)}
           </nav>
         )}
         {tipo === 'estudiante' && (
@@ -33,7 +37,11 @@ export default function Navbar({ tipo = 'publico' }) {
             <Link to="/catalogo">Catálogo</Link>
             <Link to="/mis-solicitudes">Mis solicitudes</Link>
             <Link to="/mis-prestamos">Mis préstamos</Link>
-            <Link to="/encargado/inventario">Vista del encargado</Link>
+            {['ENCARGADO', 'JEFE'].includes(usuario?.rol) && (
+    <Link to="/encargado/inventario">
+        Vista del encargado
+    </Link>
+)}
           </nav>
         )}
 

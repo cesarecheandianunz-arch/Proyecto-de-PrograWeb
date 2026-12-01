@@ -279,12 +279,12 @@ export default function PanelEncargado({ children }) {
 
           <hr className="my-4 border-borde" />
 
-          <Link
-            to="/catalogo"
-            className="block px-3 py-2 rounded text-primario hover:bg-primario-suave"
-          >
-            Vista del estudiante
-          </Link>
+                      <Link
+                to="/catalogo?vista=publico"
+                className="block px-3 py-2 rounded text-primario hover:bg-primario-suave"
+            >
+                Ver catálogo público
+            </Link>
 
           <button
             onClick={salir}
