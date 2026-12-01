@@ -9,6 +9,7 @@ import Recuperar from './pages/hu1/Recuperar';
 import MiCuenta from './pages/hu1/MiCuenta';
 import Error from './pages/hu1/Error';
 import Informacion from './pages/hu1/Informacion';
+import AprobarEncargados from './pages/hu1/AprobarEncargados';
 // HU-2 Inventario
 import Inventario from './pages/hu2/Inventario';
 import NuevoEquipo from './pages/hu2/NuevoEquipo';
@@ -42,6 +43,7 @@ export default function App() {
       <Route path="/ayuda" element={<Informacion />} />
       <Route path="/reglamento" element={<Informacion reglamento />} />
       <Route path="/encargado/ayuda" element={<Informacion manual />} />
+      <Route path="/encargado/aprobaciones" element={<AprobarEncargados />} />
 
       <Route path="/catalogo" element={<Catalogo />} />
       <Route path="/equipos/:id" element={<FichaPublicaEquipo />} />

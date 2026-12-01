@@ -17,8 +17,27 @@ Abre la URL que aparece en la terminal (normalmente http://localhost:5173).
 
 En Inicio están los enlaces «Vista del estudiante» y «Vista del encargado».
 Permiten revisar HU-1 a HU-5 sin cambiar direcciones manualmente.
-El acceso por correo es una simulación de rol; no hay autenticación real ni envío de correos.
-No se guardan contraseñas.
+
+## Conexión con el backend (HU-1 ya conectada)
+
+Registro, registro de encargado, inicio de sesión, recuperación de contraseña y
+Mi cuenta usan la API real del repositorio
+[ProyectoPrograWeb-Backend](https://github.com/cesarecheandianunz-arch/ProyectoPrograWeb-Backend).
+Levanta primero la API (`npm run dev` en ese repo, puerto 3000) y luego este front:
+`vite.config.js` reenvía `/api` al puerto 3000.
+
+Para llamar a la API desde cualquier HU usa `apiFetch` de `src/utils/api.js`
+(no `fetch` directo): agrega la URL de la API y el token de la sesión.
+
+```js
+import { apiFetch } from '../../utils/api';
+const datos = await apiFetch('/encargado/historial');
+await apiFetch('/encargado/pagos', { method: 'POST', body: { estudianteId, monto } });
+```
+
+- Errores: `catch (err)` → `err.message` (general), `err.errores` (por campo), `err.status`.
+- Usuario de la sesión: `const { usuario } = useCuenta();` (`usuario.rol`, `usuario.id`, …).
+- En GitHub Pages: variable `VITE_API_URL` = `https://TU-API.onrender.com/api` (sin barra final).
 
 Solicitudes, aprobaciones, entregas, devoluciones, renovaciones y pagos comparten
 los mismos datos y se conservan en el navegador. La entrega requiere una solicitud

@@ -1,10 +1,18 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import Pagina from '../../components/Pagina';
 import { validarRegistro } from '../../utils/cuenta';
-import { leerObjeto } from '../../utils/almacenamiento';
+import { apiFetch } from '../../utils/api';
+
+const ALMACENES_LOCALES = ['Almacén H-102', 'Almacén N-005', 'Laboratorio de Electrónica H-210'];
 
 export default function RegistroEncargado() {
+  const [almacenes, setAlmacenes] = useState(ALMACENES_LOCALES);
+  const [enviando, setEnviando] = useState(false);
+  // GET /api/catalogos/almacenes (si falla, quedan los almacenes locales)
+  useEffect(() => {
+    apiFetch('/catalogos/almacenes').then(setAlmacenes).catch(() => {});
+  }, []);
   const [nombres, setNombres] = useState('');
   const [apellidos, setApellidos] = useState('');
   const [correo, setCorreo] = useState('');
@@ -14,18 +22,21 @@ export default function RegistroEncargado() {
   const [enviado, setEnviado] = useState(false);
   const [confirmar, setConfirmar] = useState('');
   const [errores, setErrores] = useState({});
-  function registrar() {
+  async function registrar() {
     const encontrados = validarRegistro({ nombres, apellidos, correo, password, confirmar, almacen }, 'encargado');
     setErrores(encontrados);
     setEnviado(false);
     if (Object.keys(encontrados).length > 0) return;
+    setEnviando(true);
     try {
-      const anteriores = leerObjeto('encargados-demo', { lista: [] });
-      if (anteriores.lista.filter((e) => e.correo === correo.trim().toLowerCase()).length > 0) { setErrores({ correo: 'Este correo ya fue registrado.' }); return; }
-      const nuevo = { nombres: nombres.trim(), apellidos: apellidos.trim(), correo: correo.trim().toLowerCase(), almacen, anexo, estado: 'Pendiente de aprobación' };
-      localStorage.setItem('encargados-demo', JSON.stringify({ lista: [...anteriores.lista, nuevo] }));
+      // POST /api/encargados → la cuenta queda PENDIENTE hasta que el jefe la apruebe
+      await apiFetch('/encargados', { method: 'POST', body: { nombres, apellidos, correo, password, confirmar, almacen, anexo } });
       setEnviado(true);
-    } catch { setErrores({ general: 'No se pudo guardar el registro en este navegador.' }); }
+    } catch (err) {
+      setErrores(err.status ? { ...err.errores, general: Object.keys(err.errores).length ? '' : err.message } : { general: 'No se pudo conectar con el servidor.' });
+    } finally {
+      setEnviando(false);
+    }
   }
 
   return (
@@ -75,15 +86,14 @@ export default function RegistroEncargado() {
           <div>
             <label className="block text-xs font-semibold uppercase mb-1">Almacén asignado</label>
             <select value={almacen} onChange={(e) => setAlmacen(e.target.value)} className="w-full border border-borde rounded px-3 py-2">
-              <option>Almacén H-102</option>
-              <option>Almacén N-005</option>
-              <option>Laboratorio de Electrónica H-210</option>
+              {almacenes.map((a) => <option key={a}>{a}</option>)}
             </select>
             {errores.almacen && <p role="alert" className="text-peligro text-sm">{errores.almacen}</p>}
           </div>
           <div>
             <label className="block text-xs font-semibold uppercase mb-1">Anexo telefónico</label>
             <input value={anexo} onChange={(e) => setAnexo(e.target.value)} className="w-full border border-borde rounded px-3 py-2 font-mono" />
+            {errores.anexo && <p role="alert" className="text-peligro text-sm">{errores.anexo}</p>}
           </div>
         </div>
 
@@ -93,7 +103,7 @@ export default function RegistroEncargado() {
 
         <div className="flex justify-end gap-2 mt-6">
           <Link to="/" className="border border-primario text-primario px-4 py-2 rounded">Cancelar</Link>
-          <button onClick={registrar} className="bg-primario text-white px-4 py-2 rounded">Registrar encargado</button>
+          <button onClick={registrar} disabled={enviando} className="bg-primario text-white px-4 py-2 rounded disabled:opacity-60">{enviando ? 'Enviando…' : 'Registrar encargado'}</button>
         </div>
       </div>
     </Pagina>
