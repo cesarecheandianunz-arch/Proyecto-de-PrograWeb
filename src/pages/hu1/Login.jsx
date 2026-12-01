@@ -7,24 +7,31 @@ import { correoInstitucional } from '../../utils/cuenta';
 export default function Login() {
   const [parametros] = useSearchParams();
   const location = useLocation();
-  const { seleccionarEstudiante } = useCuenta();
+  const { iniciarSesion } = useCuenta();
   const [correo, setCorreo] = useState(parametros.get('correo') || '');
   const [password, setPassword] = useState('');
+  const [recordarme, setRecordarme] = useState(false);
   const [error, setError] = useState('');
+  const [enviando, setEnviando] = useState(false);
   const navigate = useNavigate();
 
-  function ingresar() {
+  async function ingresar() {
     if (correo === '' || password === '') {
       setError('Completa tu correo y contraseña.');
       return;
     }
     if (!correoInstitucional(correo)) { setError('Ingresa un correo institucional válido.'); return; }
-    // Por ahora no hay backend: si es correo de personal va al panel, si no al catálogo
-    if (correo.trim().toLowerCase().endsWith('@ulima.edu.pe')) {
-      navigate('/encargado/inventario');
-    } else {
-      seleccionarEstudiante(correo);
-      navigate('/catalogo');
+    setError('');
+    setEnviando(true);
+    try {
+      // POST /api/auth/login → guarda el token y el usuario en CuentaContext
+      const usuario = await iniciarSesion(correo, password, recordarme);
+      const destino = { ESTUDIANTE: '/catalogo', ENCARGADO: '/encargado/inventario', JEFE: '/encargado/aprobaciones' };
+      navigate(destino[usuario.rol] || '/');
+    } catch (err) {
+      setError(err.status ? err.message : 'No se pudo conectar con el servidor. Intenta otra vez.');
+    } finally {
+      setEnviando(false);
     }
   }
 
@@ -54,11 +61,11 @@ export default function Login() {
         />
 
         <div className="flex justify-between text-sm mb-4">
-          <label><input type="checkbox" /> Recordarme</label>
+          <label><input type="checkbox" checked={recordarme} onChange={(e) => setRecordarme(e.target.checked)} /> Recordarme</label>
           <Link to="/recuperar" className="text-primario">¿Olvidaste tu contraseña?</Link>
         </div>
 
-        <button onClick={ingresar} className="w-full bg-primario text-white py-2 rounded">Ingresar</button>
+        <button onClick={ingresar} disabled={enviando} className="w-full bg-primario text-white py-2 rounded disabled:opacity-60">{enviando ? 'Ingresando…' : 'Ingresar'}</button>
         <p className="text-center text-sm text-gris mt-4">
           ¿No tienes cuenta? <Link to="/registro" className="text-primario">Crear cuenta</Link>
         </p>

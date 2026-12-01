@@ -1,27 +1,41 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import Pagina from '../../components/Pagina';
-import { carreras } from '../../datos';
-import { usePrestamos } from '../../context/PrestamosContext';
+import { carreras as carrerasLocales } from '../../datos';
 import { validarRegistro } from '../../utils/cuenta';
+import { apiFetch } from '../../utils/api';
 
 export default function Registro() {
   const [form, setForm] = useState({ nombres: '', apellidos: '', carrera: '', ciclo: '', correo: '', password: '', confirmar: '', acepta: false });
   const [mensaje, setMensaje] = useState('');
   const [errores, setErrores] = useState({});
-  const { registrarEstudiante } = usePrestamos();
+  const [carreras, setCarreras] = useState(carrerasLocales);
+  const [enviando, setEnviando] = useState(false);
+
+  // GET /api/catalogos/carreras (si falla, quedan las carreras locales)
+  useEffect(() => {
+    apiFetch('/catalogos/carreras').then(setCarreras).catch(() => {});
+  }, []);
 
   function cambiar(e) {
     setForm({ ...form, [e.target.name]: e.target.value });
   }
 
-  function crearCuenta() {
+  async function crearCuenta() {
+    // Se valida primero en el navegador con las mismas reglas que usa la API
     const encontrados = validarRegistro(form, 'estudiante');
     setErrores(encontrados);
     if (Object.keys(encontrados).length > 0) { setMensaje('Revisa los campos marcados.'); return; }
-    const resultado = registrarEstudiante(form);
-    if (resultado.error) { setErrores({ correo: resultado.error }); setMensaje(resultado.error); return; }
-    setMensaje('ok');
+    setEnviando(true);
+    try {
+      await apiFetch('/estudiantes', { method: 'POST', body: form }); // POST /api/estudiantes
+      setMensaje('ok');
+    } catch (err) {
+      setErrores(err.errores);
+      setMensaje(err.status ? (err.errores.correo || err.message) : 'No se pudo conectar con el servidor.');
+    } finally {
+      setEnviando(false);
+    }
   }
 
   return (
@@ -98,7 +112,7 @@ export default function Registro() {
           <Link to="/registro-encargado" className="text-sm text-primario">¿Eres encargado? Regístrate aquí</Link>
           <div className="flex gap-2">
             <Link to="/" className="border border-primario text-primario px-4 py-2 rounded">Cancelar</Link>
-            <button onClick={crearCuenta} className="bg-primario text-white px-4 py-2 rounded">Crear cuenta</button>
+            <button onClick={crearCuenta} disabled={enviando} className="bg-primario text-white px-4 py-2 rounded disabled:opacity-60">{enviando ? 'Creando…' : 'Crear cuenta'}</button>
           </div>
         </div>
       </div>

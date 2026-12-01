@@ -1,25 +1,50 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Pagina from '../../components/Pagina';
 import { correoInstitucional, passwordValida } from '../../utils/cuenta';
+import { apiFetch } from '../../utils/api';
 
-// Recuperar contraseña en 3 pasos
+// Recuperar contraseña en 3 pasos:
+// 1. Pedir el enlace (POST /api/recuperaciones)  2. Revisar el correo
+// 3. Abrir el enlace del correo (/recuperar?token=...) y guardar la nueva (PATCH /api/recuperaciones/:token)
 export default function Recuperar() {
-  const [paso, setPaso] = useState(1);
+  const [parametros] = useSearchParams();
+  const token = parametros.get('token') || '';
+  const [paso, setPaso] = useState(token ? 3 : 1);
   const [correo, setCorreo] = useState('');
   const [nueva, setNueva] = useState('');
   const [confirmar, setConfirmar] = useState('');
   const [error, setError] = useState('');
+  const [enviando, setEnviando] = useState(false);
   const navigate = useNavigate();
-  function enviar() {
+
+  async function enviar() {
     if (!correoInstitucional(correo)) { setError('Ingresa un correo institucional válido.'); return; }
     setError('');
-    setPaso(2);
+    setEnviando(true);
+    try {
+      await apiFetch('/recuperaciones', { method: 'POST', body: { correo } });
+      setPaso(2);
+    } catch (err) {
+      setError(err.status ? (err.errores.correo || err.message) : 'No se pudo conectar con el servidor.');
+    } finally {
+      setEnviando(false);
+    }
   }
-  function guardar() {
+
+  async function guardar() {
     if (!passwordValida(nueva)) { setError('Mínimo ocho caracteres, una mayúscula y un número.'); return; }
     if (nueva !== confirmar) { setError('Las contraseñas no coinciden.'); return; }
-    navigate('/login', { state: { mensaje: 'Flujo de recuperación completado.' } });
+    setError('');
+    setEnviando(true);
+    try {
+      await apiFetch('/recuperaciones/' + encodeURIComponent(token), { method: 'PATCH', body: { nueva, confirmar } });
+      navigate('/login', { state: { mensaje: 'Contraseña actualizada. Ya puedes iniciar sesión.' } });
+    } catch (err) {
+      setError(err.status ? (err.errores.nueva || err.errores.confirmar || err.message) : 'No se pudo conectar con el servidor.');
+    } finally {
+      setEnviando(false);
+    }
   }
 
   function clasePaso(numero) {
@@ -53,7 +78,7 @@ export default function Recuperar() {
               className="w-full border border-borde rounded px-3 py-2 mb-4"
               placeholder="nombre@aloe.ulima.edu.pe"
             />
-            <button onClick={enviar} className="w-full bg-primario text-white py-2 rounded">Enviar enlace</button>
+            <button onClick={enviar} disabled={enviando} className="w-full bg-primario text-white py-2 rounded disabled:opacity-60">{enviando ? 'Enviando…' : 'Enviar enlace'}</button>
             <Link to="/login" className="block text-center text-primario text-sm mt-4">Volver al inicio de sesión</Link>
           </>
         )}
@@ -62,8 +87,8 @@ export default function Recuperar() {
           <div className="text-center">
             <p className="text-3xl">✉</p>
             <h1 className="text-2xl font-semibold">Revisa tu correo</h1>
-            <p className="text-gris mb-4">Enviamos el enlace a {correo}.</p>
-            <button onClick={() => setPaso(3)} className="w-full bg-primario text-white py-2 rounded">Abrir enlace</button>
+            <p className="text-gris mb-4">Si {correo} está registrado, te llegará un enlace que vence en 30 minutos.</p>
+            <Link to="/login" className="block text-center text-primario text-sm">Volver al inicio de sesión</Link>
           </div>
         )}
 
@@ -80,7 +105,7 @@ export default function Recuperar() {
               onChange={(e) => setConfirmar(e.target.value)}
               className="w-full border border-borde rounded px-3 py-2 mb-4"
             />
-            <button onClick={guardar} className="block text-center w-full bg-primario text-white py-2 rounded">Guardar contraseña</button>
+            <button onClick={guardar} disabled={enviando} className="block text-center w-full bg-primario text-white py-2 rounded disabled:opacity-60">{enviando ? 'Guardando…' : 'Guardar contraseña'}</button>
           </>
         )}
       </div>
