@@ -32,6 +32,7 @@ export default function Navbar({ tipo = 'publico' }) {
           <nav className="flex flex-wrap gap-6 text-sm text-gris">
             <Link to="/catalogo">Catálogo</Link>
             <Link to="/mis-solicitudes">Mis solicitudes</Link>
+            <Link to="/mis-prestamos">Mis préstamos</Link>
             <Link to="/encargado/inventario">Vista del encargado</Link>
           </nav>
         )}
